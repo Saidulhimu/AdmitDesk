@@ -6,10 +6,12 @@ const path = require("path");
 
 const inquiryHandler = require("./api/inquiry");
 const healthHandler = require("./api/health");
+const faqsHandler = require("./api/faqs");
 
 const ROOT_DIR = __dirname;
 const WEB_DIR = path.join(ROOT_DIR, "web");
 const INDEX_HTML_PATH = path.join(ROOT_DIR, "web", "index.html");
+const FAVICON_SVG_PATH = path.join(ROOT_DIR, "web", "favicon.svg");
 const MAX_BODY_BYTES = 64 * 1024;
 
 const MIME_TYPES = {
@@ -116,6 +118,10 @@ async function handleRequest(req, res) {
     return healthHandler(req, wrapResponse(res));
   }
 
+  if (urlPath === "/api/faqs") {
+    return faqsHandler(req, wrapResponse(res));
+  }
+
   if (urlPath === "/api/inquiry") {
     if (req.method === "POST") {
       try {
@@ -133,9 +139,15 @@ async function handleRequest(req, res) {
   const targetPath =
     urlPath === "/" || urlPath === "/index.html"
       ? INDEX_HTML_PATH
-      : path.resolve(WEB_DIR, urlPath.replace(/^\/+/, ""));
+      : urlPath === "/favicon.svg"
+        ? FAVICON_SVG_PATH
+        : path.resolve(WEB_DIR, urlPath.replace(/^\/+/, ""));
 
-  if (targetPath !== INDEX_HTML_PATH && !targetPath.startsWith(WEB_DIR + path.sep)) {
+  if (
+    targetPath !== INDEX_HTML_PATH &&
+    targetPath !== FAVICON_SVG_PATH &&
+    !targetPath.startsWith(WEB_DIR + path.sep)
+  ) {
     res.statusCode = 403;
     res.end("Forbidden");
     return;
