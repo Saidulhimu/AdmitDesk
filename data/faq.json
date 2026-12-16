@@ -1,0 +1,97 @@
+{
+  "organization": "Northbridge Prep Center",
+  "project_notice": "Concept project with demo data",
+  "last_updated": "2026-12-01",
+  "faqs": [
+    {
+      "id": "FAQ-01",
+      "category": "Programs",
+      "question": "What courses and grade levels do you offer?",
+      "answer": "We offer small-group tutoring for Grades 6 to 12 in Mathematics, English, Physics, Chemistry, and Biology, along with dedicated SAT and IELTS preparation batches."
+    },
+    {
+      "id": "FAQ-02",
+      "category": "Schedule",
+      "question": "What are your class days and timings?",
+      "answer": "Weekday batches run Sunday through Thursday from 4:00 PM to 8:00 PM. Weekend intensive batches run Friday and Saturday from 9:30 AM to 1:30 PM."
+    },
+    {
+      "id": "FAQ-03",
+      "category": "Class Format",
+      "question": "Do you offer online classes or only in-person sessions?",
+      "answer": "We offer both in-person classes at our campus and live interactive online classes via Zoom. Students can choose either format when enrolling."
+    },
+    {
+      "id": "FAQ-04",
+      "category": "Fees",
+      "question": "What is the monthly tuition fee and registration fee?",
+      "answer": "Monthly tuition is $95 per subject for Grades 6-10, $115 per subject for Grades 11-12, and $140 per month for SAT or IELTS prep. There is a one-time $25 registration fee for new students."
+    },
+    {
+      "id": "FAQ-05",
+      "category": "Payment & Refunds",
+      "question": "What payment methods do you accept and what is your refund policy?",
+      "answer": "We accept bank transfer, debit/credit cards, and mobile wallet payments by the 5th of each month. Tuition is refundable within the first 7 days of starting a batch, minus the $25 registration fee."
+    },
+    {
+      "id": "FAQ-06",
+      "category": "Trial Class",
+      "question": "Can a student attend a free demo class before enrolling?",
+      "answer": "Yes. Every new student can attend one free 45-minute trial session in their chosen subject before paying tuition."
+    },
+    {
+      "id": "FAQ-07",
+      "category": "Batch Size",
+      "question": "How many students are in each batch?",
+      "answer": "Each batch is capped at 12 students so instructors can give individual attention and review classwork during every session."
+    },
+    {
+      "id": "FAQ-08",
+      "category": "Admission",
+      "question": "Is there an admission test before joining?",
+      "answer": "There is no pass/fail entrance exam, but students complete a short 20-minute diagnostic check so we can place them in a batch that matches their current pace."
+    },
+    {
+      "id": "FAQ-09",
+      "category": "Study Materials",
+      "question": "Are textbooks, worksheets, and mock tests included?",
+      "answer": "Yes. Printed practice booklets, digital topic notes, and bi-weekly mock quizzes are included in the monthly tuition at no extra charge."
+    },
+    {
+      "id": "FAQ-10",
+      "category": "Attendance",
+      "question": "What happens if a student misses a class?",
+      "answer": "Students who miss a session receive the recorded class summary and worksheet, and can book one 30-minute catch-up clinic each week with a teaching assistant."
+    },
+    {
+      "id": "FAQ-11",
+      "category": "Progress Tracking",
+      "question": "How do parents receive updates on student performance?",
+      "answer": "Parents receive an attendance and quiz summary by email every two weeks, plus a one-on-one parent-teacher review call at the end of each term."
+    },
+    {
+      "id": "FAQ-12",
+      "category": "Discounts",
+      "question": "Do you offer sibling discounts or multi-subject bundles?",
+      "answer": "Yes. We offer a 10% sibling discount on monthly tuition, and students enrolling in three or more subjects receive a 15% bundle discount."
+    },
+    {
+      "id": "FAQ-13",
+      "category": "Location & Hours",
+      "question": "Where is the coaching center located and what are office hours?",
+      "answer": "Our demo campus is located at 240 Maple Avenue, Suite 3B, Northbridge. The front desk is open Saturday through Thursday from 9:00 AM to 7:30 PM."
+    },
+    {
+      "id": "FAQ-14",
+      "category": "Instructors",
+      "question": "Who teaches the classes?",
+      "answer": "Classes are taught by full-time subject specialists who hold at least a bachelor's degree in their field and have a minimum of 3 years of classroom teaching experience."
+    },
+    {
+      "id": "FAQ-15",
+      "category": "Support",
+      "question": "How can I contact admissions for special requests?",
+      "answer": "You can call our demo admissions desk at +1 (555) 014-8290 during office hours or email admissions@northbridgeprep.example."
+    }
+  ]
+}
