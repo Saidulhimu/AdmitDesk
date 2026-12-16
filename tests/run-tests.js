@@ -62,6 +62,7 @@ test("project JSON configs are valid and consistent", () => {
   assert.ok(typeof vercelJson.$schema === "string");
   assert.equal(pkgJson.main, "server.js");
   assert.equal(pkgJson.scripts.test, "node tests/run-tests.js");
+  assert.equal(fs.existsSync(path.join(root, ".env.example")), false);
 });
 
 test("validateInquiry enforces length limits and strips angle brackets", () => {
@@ -106,8 +107,22 @@ test("validateInquiry enforces length limits and strips angle brackets", () => {
   assert.equal(valid.name, "Tariq Hasan");
 });
 
-test("built-in local FAQ matcher handles TC-01 through TC-06 accurately", () => {
+test("built-in local FAQ matcher handles greetings, general inquiries, and TC-01 through TC-06", () => {
   const faqs = getFaqs();
+
+  const greeting = matchFaqLocally("hello", faqs, "Saidul Islam");
+  assert.equal(greeting.intent, "greeting");
+  assert.equal(greeting.status, "Greeting");
+  assert.match(greeting.answer, /Saidul/);
+
+  const thanks = matchFaqLocally("thank you", faqs, "Saidul");
+  assert.equal(thanks.intent, "greeting");
+  assert.equal(thanks.status, "Greeting");
+
+  const generalInfo = matchFaqLocally("i want to know some information", faqs, "Saidul");
+  assert.equal(generalInfo.intent, "general_inquiry");
+  assert.equal(generalInfo.status, "Answered");
+  assert.match(generalInfo.answer, /Grades 6–12/);
 
   const tc01 = matchFaqLocally("What is the monthly fee for Grade 9?", faqs);
   assert.equal(tc01.found, true);
@@ -154,12 +169,20 @@ test("parseAiResponse handles fenced JSON, valid IDs, unknown IDs, and fallback"
   assert.equal(hallucinatedId.matchedFaqId, null);
 
   const notFound = parseAiResponse(
-    '{"found": false, "matched_faq_id": null, "answer": "Not sure"}',
+    '{"intent": "out_of_scope", "found": false, "matched_faq_id": null, "answer": "Not sure"}',
     faqs
   );
   assert.equal(notFound.found, false);
   assert.equal(notFound.status, "Needs follow-up");
   assert.equal(notFound.answer, FALLBACK_REPLY);
+
+  const greetingParsed = parseAiResponse(
+    '{"intent": "greeting", "found": true, "matched_faq_id": null, "answer": "Hello Tariq! How can I help?", "suggestions": ["Monthly fees?"]}',
+    faqs
+  );
+  assert.equal(greetingParsed.intent, "greeting");
+  assert.equal(greetingParsed.status, "Greeting");
+  assert.deepEqual(greetingParsed.suggestions, ["Monthly fees?"]);
 
   const malformed = parseAiResponse("not json at all", faqs);
   assert.equal(malformed.found, false);
@@ -317,15 +340,37 @@ test("handleInquiry works in zero-key local-faq mode, Gemini primary, OpenRouter
   );
   assert.equal(upstreamError.statusCode, 502);
   assert.equal(upstreamError.payload.error, SYSTEM_ERROR_REPLY);
+  // Pure greeting does not log to Google Sheets
+  let sheetCalled = false;
+  const greetingResult = await handleInquiry(
+    { name: "Saidul", contact: "saidul@example.com", question: "hello" },
+    {
+      env: { GOOGLE_APPS_SCRIPT_WEBHOOK_URL: "https://script.google.com/macros/s/test/exec" },
+      fetchImpl: async () => {
+        sheetCalled = true;
+        return { ok: true };
+      }
+    }
+  );
+  assert.equal(greetingResult.statusCode, 200);
+  assert.equal(greetingResult.payload.intent, "greeting");
+  assert.equal(greetingResult.payload.status, "Greeting");
+  assert.equal(sheetCalled, false);
 });
 
-test("buildPrompts includes all 15 FAQs and user question", () => {
+test("buildPrompts includes all 15 FAQs, student name, and conversation history", () => {
   const faqs = getFaqs();
-  const { systemPrompt, userPrompt } = buildPrompts(faqs, "What are the timings?");
+  const { systemPrompt, userPrompt } = buildPrompts(faqs, "What about online?", {
+    studentName: "Saidul",
+    history: [{ role: "user", text: "What are the fees?" }]
+  });
   assert.match(systemPrompt, /Northbridge Prep Center/);
+  assert.match(systemPrompt, /greeting/);
   assert.match(userPrompt, /\[FAQ-01\]/);
   assert.match(userPrompt, /\[FAQ-15\]/);
-  assert.match(userPrompt, /What are the timings\?/);
+  assert.match(userPrompt, /STUDENT NAME: Saidul/);
+  assert.match(userPrompt, /What are the fees\?/);
+  assert.match(userPrompt, /What about online\?/);
 });
 
 test("API HTTP handlers validate methods, JSON bodies, and health status", async () => {
