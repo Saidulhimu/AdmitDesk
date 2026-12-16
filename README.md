@@ -31,6 +31,7 @@ AdmitDesk/
 ├── lib/
 │   └── inquiry-service.js        # Shared validation, Gemini/OpenRouter/Groq/local FAQ engine & Sheets logger
 ├── scripts/
+│   ├── dev-server.js             # Local Node.js dev server (loads .env, serves web + /api)
 │   └── google-apps-script.gs     # Optional 2-minute Google Sheets Web App logger
 ├── screenshots/                  # Demo screenshots (n8n, web UI, Google Sheets)
 ├── tests/
@@ -39,7 +40,6 @@ AdmitDesk/
 ├── web/
 │   └── index.html                # Single-page chat UI with quick chips, mode badge & validation
 ├── package.json                  # Zero-dependency scripts (dev, start, test)
-├── server.js                     # Local Node.js dev server (loads .env, serves web + /api)
 ├── vercel.json                   # Vercel rewrites & function bundling config
 ├── workflow.json                 # Exported 12-node n8n workflow (Gemini API + Google Sheets)
 ├── .env.example                  # Reference environment variables

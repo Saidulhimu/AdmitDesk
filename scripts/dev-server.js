@@ -4,10 +4,10 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 
-const inquiryHandler = require("./api/inquiry");
-const healthHandler = require("./api/health");
+const inquiryHandler = require("../api/inquiry");
+const healthHandler = require("../api/health");
 
-const ROOT_DIR = __dirname;
+const ROOT_DIR = path.resolve(__dirname, "..");
 const WEB_DIR = path.join(ROOT_DIR, "web");
 const MAX_BODY_BYTES = 64 * 1024;
 
