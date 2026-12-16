@@ -4,11 +4,12 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 
-const inquiryHandler = require("../api/inquiry");
-const healthHandler = require("../api/health");
+const inquiryHandler = require("./api/inquiry");
+const healthHandler = require("./api/health");
 
-const ROOT_DIR = path.resolve(__dirname, "..");
+const ROOT_DIR = __dirname;
 const WEB_DIR = path.join(ROOT_DIR, "web");
+const INDEX_HTML_PATH = path.join(ROOT_DIR, "web", "index.html");
 const MAX_BODY_BYTES = 64 * 1024;
 
 const MIME_TYPES = {
@@ -48,9 +49,13 @@ function loadDotEnv(envPath = path.join(ROOT_DIR, ".env")) {
 }
 
 /**
- * Wrap Node's ServerResponse with Vercel-compatible .status() and .json() helpers.
+ * Wrap Node's ServerResponse with .status() and .json() helpers.
  */
 function wrapResponse(res) {
+  if (typeof res.status === "function" && typeof res.json === "function") {
+    return res;
+  }
+
   let statusCode = 200;
   return {
     setHeader(name, value) {
@@ -67,18 +72,23 @@ function wrapResponse(res) {
       }
       res.statusCode = statusCode;
       res.end(JSON.stringify(data));
+      return this;
     },
     end(body = "") {
       res.statusCode = statusCode;
       res.end(body);
+      return this;
     }
   };
 }
 
 /**
- * Read request body up to MAX_BODY_BYTES.
+ * Read request body stream up to MAX_BODY_BYTES.
  */
 function readRawBody(req) {
+  if (req.body !== undefined) {
+    return Promise.resolve(req.body);
+  }
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -86,7 +96,7 @@ function readRawBody(req) {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
         reject(new Error("BODY_TOO_LARGE"));
-        req.destroy();
+        if (typeof req.destroy === "function") req.destroy();
         return;
       }
       chunks.push(chunk);
@@ -96,48 +106,60 @@ function readRawBody(req) {
   });
 }
 
-function createServer() {
-  return http.createServer(async (req, res) => {
-    const urlPath = (req.url || "/").split("?")[0];
+/**
+ * Unified HTTP request handler compatible with both local Node server and Vercel zero-config runtime.
+ */
+async function handleRequest(req, res) {
+  const urlPath = (req.url || "/").split("?")[0];
 
-    if (urlPath === "/api/health") {
-      return healthHandler(req, wrapResponse(res));
-    }
+  if (urlPath === "/api/health") {
+    return healthHandler(req, wrapResponse(res));
+  }
 
-    if (urlPath === "/api/inquiry") {
-      if (req.method === "POST") {
-        try {
-          req.body = await readRawBody(req);
-        } catch (err) {
-          const code = err.message === "BODY_TOO_LARGE" ? 413 : 400;
-          return wrapResponse(res)
-            .status(code)
-            .json({ ok: false, error: "Request body is invalid or too large." });
-        }
+  if (urlPath === "/api/inquiry") {
+    if (req.method === "POST") {
+      try {
+        req.body = await readRawBody(req);
+      } catch (err) {
+        const code = err.message === "BODY_TOO_LARGE" ? 413 : 400;
+        return wrapResponse(res)
+          .status(code)
+          .json({ ok: false, error: "Request body is invalid or too large." });
       }
-      return inquiryHandler(req, wrapResponse(res));
     }
+    return inquiryHandler(req, wrapResponse(res));
+  }
 
-    const relativePath = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
-    const resolvedPath = path.resolve(WEB_DIR, relativePath);
-    if (!resolvedPath.startsWith(WEB_DIR + path.sep) && resolvedPath !== path.join(WEB_DIR, "index.html")) {
-      res.statusCode = 403;
-      res.end("Forbidden");
-      return;
-    }
+  const targetPath =
+    urlPath === "/" || urlPath === "/index.html"
+      ? INDEX_HTML_PATH
+      : path.resolve(WEB_DIR, urlPath.replace(/^\/+/, ""));
 
-    fs.readFile(resolvedPath, (err, content) => {
+  if (targetPath !== INDEX_HTML_PATH && !targetPath.startsWith(WEB_DIR + path.sep)) {
+    res.statusCode = 403;
+    res.end("Forbidden");
+    return;
+  }
+
+  return new Promise((resolve) => {
+    fs.readFile(targetPath, (err, content) => {
       if (err) {
         res.statusCode = 404;
         res.end("Not found");
+        resolve();
         return;
       }
-      const ext = path.extname(resolvedPath).toLowerCase();
+      const ext = path.extname(targetPath).toLowerCase();
       res.setHeader("Content-Type", MIME_TYPES[ext] || "application/octet-stream");
       res.statusCode = 200;
       res.end(content);
+      resolve();
     });
   });
+}
+
+function createServer() {
+  return http.createServer(handleRequest);
 }
 
 if (require.main === module) {
@@ -149,8 +171,7 @@ if (require.main === module) {
   });
 }
 
-module.exports = {
-  loadDotEnv,
-  wrapResponse,
-  createServer
-};
+module.exports = handleRequest;
+module.exports.loadDotEnv = loadDotEnv;
+module.exports.wrapResponse = wrapResponse;
+module.exports.createServer = createServer;

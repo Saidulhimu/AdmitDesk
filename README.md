@@ -31,7 +31,6 @@ AdmitDesk/
 ├── lib/
 │   └── inquiry-service.js        # Shared validation, Gemini/OpenRouter/Groq/local FAQ engine & Sheets logger
 ├── scripts/
-│   ├── dev-server.js             # Local Node.js dev server (loads .env, serves web + /api)
 │   └── google-apps-script.gs     # Optional 2-minute Google Sheets Web App logger
 ├── screenshots/                  # Demo screenshots (n8n, web UI, Google Sheets)
 ├── tests/
@@ -40,7 +39,8 @@ AdmitDesk/
 ├── web/
 │   └── index.html                # Single-page chat UI with quick chips, mode badge & validation
 ├── package.json                  # Zero-dependency scripts (dev, start, test)
-├── vercel.json                   # Vercel rewrites & function bundling config
+├── server.js                     # Unified HTTP entrypoint (Vercel + local dev server)
+├── vercel.json                   # Vercel configuration
 ├── workflow.json                 # Exported 12-node n8n workflow (Gemini API + Google Sheets)
 ├── .env.example                  # Reference environment variables
 └── .gitignore                    # Ignores secrets, .env, .vercel, .n8n, logs
@@ -49,7 +49,7 @@ AdmitDesk/
 ## Features
 
 - **Works Immediately — Even Without API Keys:** If no cloud API key is configured, the built-in deterministic FAQ engine (`local-faq`) answers all 15 FAQ topics and gracefully routes out-of-scope questions to `Needs follow-up`.
-- **Multi-Provider Free Cloud AI:** Supports **Google Gemini** (`gemini-2.5-flash` via Google AI Studio), **OpenRouter** (`meta-llama/llama-3.3-70b-instruct:free`), and **Groq** (`llama-3.1-8b-instant`) with automatic failover when multiple keys are configured.
+- **Multi-Provider Free Cloud AI:** Supports **Google Gemini** (`gemini-3.5-flash-lite` via Google AI Studio), **OpenRouter** (`meta-llama/llama-3.3-70b-instruct:free`), and **Groq** (`llama-3.1-8b-instant`) with automatic failover when multiple keys are configured.
 - **Strict FAQ-Grounded Answers:** Instructs the LLM to answer *only* from `data/faq.json` and validates `matched_faq_id` against the actual FAQ dataset without fabricating prices, timings, or policies.
 - **Input Sanitization & Validation:** Client (`web/index.html`) and server (`lib/inquiry-service.js` & `workflow.json`) strip `<` / `>` and enforce length limits (`name`: 2–80, `contact`: 5–100, `question`: 3–500).
 - **Resilient Logging & Error Handling:** Optional Google Sheets logging never blocks the student's answer if unconfigured, and upstream AI outages return a clean `502` without leaking stack traces.

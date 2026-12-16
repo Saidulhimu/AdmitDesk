@@ -21,6 +21,7 @@ const {
 
 const inquiryHandler = require("../api/inquiry");
 const healthHandler = require("../api/health");
+const rootHandler = require("../server");
 
 function createMockRes() {
   return {
@@ -58,7 +59,8 @@ test("project JSON configs are valid and consistent", () => {
   assert.equal(faqJson.faqs.length, 15);
   assert.equal(workflowJson.nodes.length, 12);
   assert.ok(workflowJson.nodes.some((n) => n.name === "Call Gemini AI"));
-  assert.ok(Array.isArray(vercelJson.rewrites) && vercelJson.rewrites.length >= 2);
+  assert.ok(typeof vercelJson.$schema === "string");
+  assert.equal(pkgJson.main, "server.js");
   assert.equal(pkgJson.scripts.test, "node tests/run-tests.js");
 });
 
@@ -346,4 +348,19 @@ test("API HTTP handlers validate methods, JSON bodies, and health status", async
   assert.equal(healthRes.body.faqCount, 15);
   assert.equal(getHealthStatus({}).mode, "local-faq");
   assert.equal(getHealthStatus({ GEMINI_API_KEY: "AIza_test" }).mode, "cloud-ai");
+});
+
+test("root server handler serves web UI, API routes, and blocks path traversal", async () => {
+  const uiRes = createMockRes();
+  await rootHandler({ method: "GET", url: "/" }, uiRes);
+  assert.equal(uiRes.statusCode, 200);
+  assert.match(String(uiRes.body), /Northbridge Prep Center/);
+
+  const healthRes = createMockRes();
+  await rootHandler({ method: "GET", url: "/api/health" }, healthRes);
+  assert.equal(healthRes.statusCode, 200);
+
+  const traversalRes = createMockRes();
+  await rootHandler({ method: "GET", url: "/../package.json" }, traversalRes);
+  assert.equal(traversalRes.statusCode, 403);
 });
