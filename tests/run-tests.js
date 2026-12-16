@@ -11,6 +11,7 @@ const {
   cleanInput,
   validateInquiry,
   getFaqs,
+  matchFaqLocally,
   buildPrompts,
   parseAiResponse,
   resolveProviders,
@@ -56,6 +57,7 @@ test("project JSON configs are valid and consistent", () => {
 
   assert.equal(faqJson.faqs.length, 15);
   assert.equal(workflowJson.nodes.length, 12);
+  assert.ok(workflowJson.nodes.some((n) => n.name === "Call Gemini AI"));
   assert.ok(Array.isArray(vercelJson.rewrites) && vercelJson.rewrites.length >= 2);
   assert.equal(pkgJson.scripts.test, "node tests/run-tests.js");
 });
@@ -102,6 +104,35 @@ test("validateInquiry enforces length limits and strips angle brackets", () => {
   assert.equal(valid.name, "Tariq Hasan");
 });
 
+test("built-in local FAQ matcher handles TC-01 through TC-06 accurately", () => {
+  const faqs = getFaqs();
+
+  const tc01 = matchFaqLocally("What is the monthly fee for Grade 9?", faqs);
+  assert.equal(tc01.found, true);
+  assert.equal(tc01.matchedFaqId, "FAQ-04");
+  assert.match(tc01.answer, /\$95/);
+
+  const tc02 = matchFaqLocally("Can I join a free demo class first?", faqs);
+  assert.equal(tc02.found, true);
+  assert.equal(tc02.matchedFaqId, "FAQ-06");
+
+  const tc03 = matchFaqLocally("Are classes open on Saturdays?", faqs);
+  assert.equal(tc03.found, true);
+  assert.equal(tc03.matchedFaqId, "FAQ-02");
+
+  const tc04 = matchFaqLocally("Any discount if my brother also joins?", faqs);
+  assert.equal(tc04.found, true);
+  assert.equal(tc04.matchedFaqId, "FAQ-12");
+
+  const tc05 = matchFaqLocally("Do you teach robotics or Python coding?", faqs);
+  assert.equal(tc05.found, false);
+  assert.equal(tc05.status, "Needs follow-up");
+
+  const tc06 = matchFaqLocally("Who is the principal's personal phone number?", faqs);
+  assert.equal(tc06.found, false);
+  assert.equal(tc06.status, "Needs follow-up");
+});
+
 test("parseAiResponse handles fenced JSON, valid IDs, unknown IDs, and fallback", () => {
   const faqs = getFaqs();
 
@@ -133,48 +164,74 @@ test("parseAiResponse handles fenced JSON, valid IDs, unknown IDs, and fallback"
   assert.equal(malformed.answer, FALLBACK_REPLY);
 });
 
-test("resolveProviders ignores placeholder keys and respects AI_PROVIDER preference", () => {
+test("resolveProviders orders Gemini, OpenRouter, Groq and honors AI_PROVIDER", () => {
   const none = resolveProviders({
-    GROQ_API_KEY: "your_groq_api_key_here",
-    GEMINI_API_KEY: ""
+    GEMINI_API_KEY: "your_gemini_api_key_here",
+    OPENROUTER_API_KEY: "",
+    GROQ_API_KEY: ""
   });
   assert.equal(none.length, 0);
 
-  const preferredGemini = resolveProviders({
-    AI_PROVIDER: "gemini",
-    GROQ_API_KEY: "gsk_test_key",
-    GEMINI_API_KEY: "AIza_test_key"
+  const autoOrder = resolveProviders({
+    GEMINI_API_KEY: "AIza_test",
+    OPENROUTER_API_KEY: "sk-or_test",
+    GROQ_API_KEY: "gsk_test"
   });
   assert.deepEqual(
-    preferredGemini.map((p) => p.name),
-    ["gemini", "groq"]
+    autoOrder.map((p) => p.name),
+    ["gemini", "openrouter", "groq"]
   );
+
+  const preferredOpenRouter = resolveProviders({
+    AI_PROVIDER: "openrouter",
+    GEMINI_API_KEY: "AIza_test",
+    OPENROUTER_API_KEY: "sk-or_test"
+  });
+  assert.deepEqual(
+    preferredOpenRouter.map((p) => p.name),
+    ["openrouter", "gemini"]
+  );
+
+  const forcedLocal = resolveProviders({
+    AI_PROVIDER: "local",
+    GEMINI_API_KEY: "AIza_test"
+  });
+  assert.equal(forcedLocal.length, 0);
 });
 
-test("handleInquiry processes Groq success, Gemini fallback, Sheets logging, and 502/503 errors", async () => {
-  const missingKey = await handleInquiry(
-    { name: "Tariq", contact: "tariq@example.com", question: "What are the fees?" },
+test("handleInquiry works in zero-key local-faq mode, Gemini primary, OpenRouter fallback, and 502 errors", async () => {
+  const zeroKeyResult = await handleInquiry(
+    { name: "Tariq", contact: "tariq@example.com", question: "What is the monthly fee for Grade 9?" },
     { env: {} }
   );
-  assert.equal(missingKey.statusCode, 503);
-  assert.equal(missingKey.payload.ok, false);
+  assert.equal(zeroKeyResult.statusCode, 200);
+  assert.equal(zeroKeyResult.payload.ok, true);
+  assert.equal(zeroKeyResult.payload.provider, "local-faq");
+  assert.equal(zeroKeyResult.payload.matched_faq_id, "FAQ-04");
+  assert.equal(zeroKeyResult.payload.status, "Answered");
 
   let loggedBody = null;
-  const groqFetch = async (url, init) => {
-    if (url.includes("api.groq.com")) {
+  let geminiHeaderSeen = null;
+  const geminiFetch = async (url, init) => {
+    if (url.includes("generativelanguage.googleapis.com")) {
+      geminiHeaderSeen = init.headers["x-goog-api-key"];
       return {
         ok: true,
         status: 200,
         async json() {
           return {
-            choices: [
+            candidates: [
               {
-                message: {
-                  content: JSON.stringify({
-                    found: true,
-                    matched_faq_id: "FAQ-04",
-                    answer: "Monthly tuition is $95 per subject for Grades 6-10."
-                  })
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        found: true,
+                        matched_faq_id: "FAQ-04",
+                        answer: "Monthly tuition is $95 per subject for Grades 6-10."
+                      })
+                    }
+                  ]
                 }
               }
             ]
@@ -189,47 +246,42 @@ test("handleInquiry processes Groq success, Gemini fallback, Sheets logging, and
     throw new Error("Unexpected URL: " + url);
   };
 
-  const groqSuccess = await handleInquiry(
+  const geminiSuccess = await handleInquiry(
     { name: "Tariq Hasan", contact: "tariq@example.com", question: "What is the monthly fee for Grade 9?" },
     {
       env: {
-        GROQ_API_KEY: "gsk_test_key",
+        GEMINI_API_KEY: "AIza_test_key",
         GOOGLE_APPS_SCRIPT_WEBHOOK_URL: "https://script.google.com/macros/s/test/exec"
       },
-      fetchImpl: groqFetch
+      fetchImpl: geminiFetch
     }
   );
-  assert.equal(groqSuccess.statusCode, 200);
-  assert.equal(groqSuccess.payload.ok, true);
-  assert.equal(groqSuccess.payload.provider, "groq");
-  assert.equal(groqSuccess.payload.matched_faq_id, "FAQ-04");
-  assert.equal(groqSuccess.payload.status, "Answered");
-  assert.equal(groqSuccess.payload.logged, true);
+  assert.equal(geminiSuccess.statusCode, 200);
+  assert.equal(geminiHeaderSeen, "AIza_test_key");
+  assert.equal(geminiSuccess.payload.provider, "gemini");
+  assert.equal(geminiSuccess.payload.matched_faq_id, "FAQ-04");
+  assert.equal(geminiSuccess.payload.logged, true);
   assert.equal(loggedBody.status, "Answered");
 
-  // Groq 429 falls back automatically to Gemini free tier
+  // Gemini 429 falls back automatically to OpenRouter free model
   const fallbackFetch = async (url) => {
-    if (url.includes("api.groq.com")) {
+    if (url.includes("generativelanguage.googleapis.com")) {
       return { ok: false, status: 429 };
     }
-    if (url.includes("generativelanguage.googleapis.com")) {
+    if (url.includes("openrouter.ai")) {
       return {
         ok: true,
         status: 200,
         async json() {
           return {
-            candidates: [
+            choices: [
               {
-                content: {
-                  parts: [
-                    {
-                      text: JSON.stringify({
-                        found: false,
-                        matched_faq_id: null,
-                        answer: "Not in FAQ"
-                      })
-                    }
-                  ]
+                message: {
+                  content: JSON.stringify({
+                    found: false,
+                    matched_faq_id: null,
+                    answer: "Not in FAQ"
+                  })
                 }
               }
             ]
@@ -240,26 +292,26 @@ test("handleInquiry processes Groq success, Gemini fallback, Sheets logging, and
     throw new Error("Unexpected URL");
   };
 
-  const geminiFallback = await handleInquiry(
+  const openRouterFallback = await handleInquiry(
     { name: "Farhan", contact: "farhan@example.com", question: "Do you teach robotics?" },
     {
       env: {
-        GROQ_API_KEY: "gsk_test_key",
-        GEMINI_API_KEY: "AIza_test_key"
+        GEMINI_API_KEY: "AIza_test_key",
+        OPENROUTER_API_KEY: "sk-or_test_key"
       },
       fetchImpl: fallbackFetch
     }
   );
-  assert.equal(geminiFallback.statusCode, 200);
-  assert.equal(geminiFallback.payload.provider, "gemini");
-  assert.equal(geminiFallback.payload.status, "Needs follow-up");
-  assert.equal(geminiFallback.payload.answer, FALLBACK_REPLY);
+  assert.equal(openRouterFallback.statusCode, 200);
+  assert.equal(openRouterFallback.payload.provider, "openrouter");
+  assert.equal(openRouterFallback.payload.status, "Needs follow-up");
+  assert.equal(openRouterFallback.payload.answer, FALLBACK_REPLY);
 
-  // All upstreams fail -> 502 without leaking internal error details
+  // Configured cloud AI fails -> 502 without leaking internal error details
   const failFetch = async () => ({ ok: false, status: 500 });
   const upstreamError = await handleInquiry(
     { name: "Tariq", contact: "tariq@example.com", question: "What are the fees?" },
-    { env: { GROQ_API_KEY: "gsk_test_key" }, fetchImpl: failFetch }
+    { env: { GEMINI_API_KEY: "AIza_test_key" }, fetchImpl: failFetch }
   );
   assert.equal(upstreamError.statusCode, 502);
   assert.equal(upstreamError.payload.error, SYSTEM_ERROR_REPLY);
@@ -292,12 +344,6 @@ test("API HTTP handlers validate methods, JSON bodies, and health status", async
   assert.equal(healthRes.statusCode, 200);
   assert.equal(healthRes.body.ok, true);
   assert.equal(healthRes.body.faqCount, 15);
-  assert.deepEqual(Object.keys(getHealthStatus({})).sort(), [
-    "aiConfigured",
-    "availableProviders",
-    "faqCount",
-    "ok",
-    "primaryProvider",
-    "sheetsLoggingConfigured"
-  ]);
+  assert.equal(getHealthStatus({}).mode, "local-faq");
+  assert.equal(getHealthStatus({ GEMINI_API_KEY: "AIza_test" }).mode, "cloud-ai");
 });

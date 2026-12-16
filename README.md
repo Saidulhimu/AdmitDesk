@@ -1,6 +1,6 @@
 # AdmitDesk — AI Student Inquiry Assistant (Demo)
 
-An AI-powered student & parent inquiry desk for a fictional coaching center (**Northbridge Prep Center**), built with a zero-dependency web UI, **Vercel Serverless API** (with automatic fallback/support for self-hosted **n8n**), **Groq / Google Gemini Free AI**, and **Google Sheets** logging.
+An AI-powered student & parent inquiry desk for a fictional coaching center (**Northbridge Prep Center**), built with a zero-dependency web UI, **Vercel Serverless API** (with **Google Gemini / OpenRouter / Groq** free-tier support + a built-in zero-key FAQ engine + optional self-hosted **n8n** workflow), and **Google Sheets** logging.
 
 > **Notice:** Concept project with demo data.
 
@@ -13,10 +13,10 @@ web/index.html (Vercel / localhost:5500)
 Serverless Backend (api/inquiry.js + lib/inquiry-service.js)  [or n8n workflow.json]
    ├─► Validate & Sanitize Input (name, contact, question) ──► 400 Bad Request
    ├─► Load data/faq.json (15 structured FAQ entries)
-   ├─► Call Free AI Provider: Groq (primary) / Gemini (fallback)
+   ├─► Route to Free AI: Gemini (primary) → OpenRouter → Groq → Built-in FAQ Engine (if no key set)
    ├─► Parse & Verify JSON Response (Answered + FAQ ID vs. Needs follow-up fallback)
    ├─► Optional: Log to Google Sheets (Apps Script Web App / n8n Google Sheets node)
-   └─► Return 200 OK JSON (or 502 / 503 on error)
+   └─► Return 200 OK JSON (or 502 on configured upstream failure)
 ```
 
 ## Project Structure
@@ -29,7 +29,7 @@ AdmitDesk/
 ├── data/
 │   └── faq.json                  # 15 structured admissions FAQs (FAQ-01 to FAQ-15)
 ├── lib/
-│   └── inquiry-service.js        # Shared validation, prompting, AI fallback & Sheets logic
+│   └── inquiry-service.js        # Shared validation, Gemini/OpenRouter/Groq/local FAQ engine & Sheets logger
 ├── scripts/
 │   └── google-apps-script.gs     # Optional 2-minute Google Sheets Web App logger
 ├── screenshots/                  # Demo screenshots (n8n, web UI, Google Sheets)
@@ -37,21 +37,20 @@ AdmitDesk/
 │   ├── run-tests.js              # Automated Node.js test suite (node:test)
 │   └── test-cases.md             # 10 manual end-to-end test cases (TC-01 to TC-10)
 ├── web/
-│   └── index.html                # Single-page chat UI with quick chips & validation
+│   └── index.html                # Single-page chat UI with quick chips, mode badge & validation
 ├── package.json                  # Zero-dependency scripts (dev, start, test)
 ├── server.js                     # Local Node.js dev server (loads .env, serves web + /api)
 ├── vercel.json                   # Vercel rewrites & function bundling config
-├── workflow.json                 # Exported 12-node n8n workflow (optional self-hosted mode)
+├── workflow.json                 # Exported 12-node n8n workflow (Gemini API + Google Sheets)
 ├── .env.example                  # Reference environment variables
 └── .gitignore                    # Ignores secrets, .env, .vercel, .n8n, logs
 ```
 
 ## Features
 
-- **Zero-Dependency Serverless + n8n Support:** Deploys directly to **Vercel** (always-on free tier) via `api/inquiry.js`, while preserving full **n8n** support via `workflow.json` (`?backend=n8n` or static server fallback).
-- **Dual Free AI Provider Resilience:** Supports **Groq Free Tier** (`llama-3.1-8b-instant`) and **Google Gemini Free Tier** (`gemini-2.5-flash`). If both keys are configured and the primary provider fails or hits a rate limit, it automatically falls back to the secondary provider.
+- **Works Immediately — Even Without API Keys:** If no cloud API key is configured, the built-in deterministic FAQ engine (`local-faq`) answers all 15 FAQ topics and gracefully routes out-of-scope questions to `Needs follow-up`.
+- **Multi-Provider Free Cloud AI:** Supports **Google Gemini** (`gemini-2.5-flash` via Google AI Studio), **OpenRouter** (`meta-llama/llama-3.3-70b-instruct:free`), and **Groq** (`llama-3.1-8b-instant`) with automatic failover when multiple keys are configured.
 - **Strict FAQ-Grounded Answers:** Instructs the LLM to answer *only* from `data/faq.json` and validates `matched_faq_id` against the actual FAQ dataset without fabricating prices, timings, or policies.
-- **Graceful Follow-up Fallback:** Out-of-scope questions automatically return a polite staff follow-up message and log the status as `Needs follow-up`.
 - **Input Sanitization & Validation:** Client (`web/index.html`) and server (`lib/inquiry-service.js` & `workflow.json`) strip `<` / `>` and enforce length limits (`name`: 2–80, `contact`: 5–100, `question`: 3–500).
 - **Resilient Logging & Error Handling:** Optional Google Sheets logging never blocks the student's answer if unconfigured, and upstream AI outages return a clean `502` without leaking stack traces.
 
@@ -59,34 +58,38 @@ AdmitDesk/
 
 ## Deploy Free on Vercel (Recommended — Always-On, No Sleep)
 
-### 1. Get a Free AI API Key (No Credit Card Required)
-- **Groq (Recommended):** Sign in at [console.groq.com](https://console.groq.com/keys) and create an API key.
-- **Google Gemini (Optional Backup):** Sign in at [aistudio.google.com](https://aistudio.google.com/apikey) and create an API key.
+### 1. Choose Your Free AI Option
+- **Option A — Google Gemini Free Tier (Recommended, works directly with Gmail):**
+  Go to [aistudio.google.com/apikey](https://aistudio.google.com/apikey) → **Create API key**.
+- **Option B — OpenRouter Free Tier:**
+  Go to [openrouter.ai/keys](https://openrouter.ai/keys) → **Create Key** (supports `:free` models).
+- **Option C — Zero-Key Built-in FAQ Mode:**
+  You can deploy straight to Vercel without adding any key—the app will automatically run in `local-faq` mode until you add an API key later.
 
 ### 2. Deploy to Vercel
-1. Go to [vercel.com](https://vercel.com) and sign in with your GitHub account.
+1. Go to [vercel.com](https://vercel.com) and sign in with GitHub.
 2. Click **Add New → Project** and import your **`AdmitDesk`** repository.
 3. Keep Framework Preset as **Other** (everything is preconfigured in `vercel.json`).
-4. Under **Environment Variables**, add:
-   - `GROQ_API_KEY` = your Groq key
-   - *(Optional)* `GEMINI_API_KEY` = your Gemini key
-   - *(Optional)* `GOOGLE_APPS_SCRIPT_WEBHOOK_URL` = your Google Apps Script Web App URL (see below)
+4. *(Optional)* Under **Environment Variables**, add:
+   - `GEMINI_API_KEY` = your Google AI Studio key *(recommended)*
+   - *(Optional)* `OPENROUTER_API_KEY` or `GROQ_API_KEY`
+   - *(Optional)* `GOOGLE_APPS_SCRIPT_WEBHOOK_URL` = your Google Apps Script Web App URL
 5. Click **Deploy**.
-6. Once live, verify `/api/health` in your browser (e.g. `https://your-app.vercel.app/api/health`) — it should show `"aiConfigured": true`.
+6. Verify `https://your-app.vercel.app/api/health` — it shows your active mode (`cloud-ai` or `local-faq`).
 
 ### 3. Optional: Connect Google Sheets Logging (2 Minutes)
 1. Create a Google Sheet with a tab named `Inquiries` and row 1 headers:
    `Timestamp` | `Name` | `Contact` | `Question` | `Answer` | `Status` | `MatchedFAQ`
-2. Open **Extensions → Apps Script**, paste the contents of [`scripts/google-apps-script.gs`](scripts/google-apps-script.gs), and save.
+2. Open **Extensions → Apps Script**, paste [`scripts/google-apps-script.gs`](scripts/google-apps-script.gs), and save.
 3. Click **Deploy → New deployment → Web app**, set **Execute as: Me** and **Who has access: Anyone**.
-4. Copy the Web App URL into `GOOGLE_APPS_SCRIPT_WEBHOOK_URL` in Vercel **Settings → Environment Variables**, then redeploy.
+4. Add the Web App URL as `GOOGLE_APPS_SCRIPT_WEBHOOK_URL` in Vercel **Settings → Environment Variables**, then redeploy.
 
 ---
 
 ## Running Locally
 
 ### Option A: All-in-One Local Node Server (Recommended)
-1. Copy `.env.example` to `.env` and add your `GROQ_API_KEY` (or `GEMINI_API_KEY`):
+1. *(Optional)* Copy `.env.example` to `.env` and add `GEMINI_API_KEY` (without `.env`, it still works in `local-faq` mode!):
    ```bash
    cp .env.example .env
    ```
@@ -101,12 +104,14 @@ AdmitDesk/
    ```bash
    n8n start
    ```
-2. Open `http://localhost:5678`, import `workflow.json`, configure your **HTTP Header Auth** (`Authorization: Bearer <GROQ_API_KEY>`) and **Google Sheets** OAuth2 credentials (`Timestamp`, `Name`, `Contact`, `Question`, `Answer`, `Status` — case-sensitive headers), and **Publish / Activate** the workflow.
-3. Serve `web/` with `python -m http.server 5500 --directory web` (or open `http://localhost:5500/?backend=n8n`).
+2. Open `http://localhost:5678` and import `workflow.json`.
+3. In **Call Gemini AI**, configure an **HTTP Header Auth** credential (`Name: x-goog-api-key`, `Value: <YOUR_GEMINI_API_KEY>`).
+4. In **Save to Google Sheets**, connect Google Sheets OAuth2 and replace `REPLACE_WITH_YOUR_GOOGLE_SHEET_ID`.
+5. **Publish / Activate** the workflow and open `http://localhost:5500/?backend=n8n`.
 
 ## Testing
 
-Run the automated test suite (uses Node.js built-in `node:test`):
+Run the automated test suite (`node:test`):
 ```bash
 npm test
 ```
