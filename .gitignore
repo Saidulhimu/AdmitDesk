@@ -1,0 +1,13 @@
+.env
+.env.local
+*.pem
+*.key
+credentials/
+*client_secret*.json
+.n8n/
+*.log
+npm-debug.log*
+node_modules/
+.DS_Store
+Thumbs.db
+.vscode/
