@@ -304,12 +304,16 @@
     </main>
 
     <p class="footer-note">
-      Demo contact: admissions@northbridgeprep.example · +1 (555) 014-8290 · Powered by self-hosted n8n
+      Demo contact: admissions@northbridgeprep.example · +1 (555) 014-8290 · Powered by Groq/Gemini AI &amp; n8n
     </p>
   </div>
 
   <script>
-    const WEBHOOK_URL = "http://localhost:5678/webhook/student-inquiry";
+    const API_ENDPOINT = "/api/inquiry";
+    const N8N_WEBHOOK_URL = "http://localhost:5678/webhook/student-inquiry";
+    const params = new URLSearchParams(window.location.search);
+    const forceN8n = params.get("backend") === "n8n";
+    const isLocalHost = ["localhost", "127.0.0.1"].includes(window.location.hostname);
 
     const form = document.getElementById("inquiryForm");
     const nameInput = document.getElementById("nameInput");
@@ -318,20 +322,45 @@
     const charCount = document.getElementById("charCount");
     const submitBtn = document.getElementById("submitBtn");
     const chatLog = document.getElementById("chatLog");
+    const chipButtons = Array.from(document.querySelectorAll(".chip"));
+    let isSubmitting = false;
+
+    function cleanInput(val) {
+      return typeof val === "string" ? val.replace(/[<>]/g, "").trim() : "";
+    }
+
+    function setBusy(busy) {
+      isSubmitting = busy;
+      submitBtn.disabled = busy;
+      submitBtn.textContent = busy ? "Sending..." : "Send Inquiry";
+      chipButtons.forEach((btn) => {
+        btn.disabled = busy;
+      });
+    }
 
     questionInput.addEventListener("input", () => {
       charCount.textContent = questionInput.value.length + " / 500";
     });
 
-    document.querySelectorAll(".chip").forEach((btn) => {
+    questionInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        if (!isSubmitting) {
+          form.requestSubmit();
+        }
+      }
+    });
+
+    chipButtons.forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (isSubmitting) return;
         questionInput.value = btn.getAttribute("data-q") || "";
         charCount.textContent = questionInput.value.length + " / 500";
         questionInput.focus();
       });
     });
 
-    function addMessage(text, type, statusText) {
+    function addMessage(text, type, statusText, matchedFaqId) {
       const div = document.createElement("div");
       div.className = "msg " + type;
 
@@ -341,8 +370,13 @@
 
       if (statusText) {
         const pill = document.createElement("span");
-        pill.className = "status-pill " + (statusText === "Answered" ? "status-answered" : "status-followup");
-        pill.textContent = statusText === "Answered" ? "Answered from FAQ" : "Needs follow-up";
+        const isAnswered = statusText === "Answered";
+        pill.className = "status-pill " + (isAnswered ? "status-answered" : "status-followup");
+        pill.textContent = isAnswered
+          ? matchedFaqId
+            ? "Answered from FAQ · " + matchedFaqId
+            : "Answered from FAQ"
+          : "Needs follow-up";
         div.appendChild(pill);
       }
 
@@ -351,12 +385,30 @@
       return div;
     }
 
+    async function postInquiry(url, payload) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+
+      let data = {};
+      try {
+        data = await res.json();
+      } catch (_) {
+        data = {};
+      }
+
+      return { res, data };
+    }
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (isSubmitting) return;
 
-      const name = nameInput.value.trim();
-      const contact = contactInput.value.trim();
-      const question = questionInput.value.trim();
+      const name = cleanInput(nameInput.value);
+      const contact = cleanInput(contactInput.value);
+      const question = cleanInput(questionInput.value);
 
       if (name.length < 2) {
         addMessage("Please enter your name (at least 2 characters).", "msg-error");
@@ -376,46 +428,42 @@
 
       addMessage(question, "msg-user");
       const loadingBubble = addMessage("Checking our admissions FAQ...", "msg-bot");
+      setBusy(true);
 
-      submitBtn.disabled = true;
-      submitBtn.textContent = "Sending...";
+      const payload = { name, contact, question };
+      let attemptedTarget = forceN8n ? "n8n" : "api";
 
       try {
-        const res = await fetch(WEBHOOK_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, contact, question })
-        });
+        let result = await postInquiry(forceN8n ? N8N_WEBHOOK_URL : API_ENDPOINT, payload);
 
-        let data = {};
-        try {
-          data = await res.json();
-        } catch (_) {
-          data = {};
+        if (!forceN8n && isLocalHost && (result.res.status === 404 || result.res.status === 501)) {
+          attemptedTarget = "n8n";
+          result = await postInquiry(N8N_WEBHOOK_URL, payload);
         }
 
         loadingBubble.remove();
 
-        if (!res.ok || !data.ok) {
+        if (!result.res.ok || !result.data.ok) {
           addMessage(
-            data.error || "Sorry, we could not process your inquiry right now. Please try again shortly.",
+            result.data.error || "Sorry, we could not process your inquiry right now. Please try again shortly.",
             "msg-error"
           );
           return;
         }
 
-        addMessage(data.answer, "msg-bot", data.status || "Answered");
+        addMessage(result.data.answer, "msg-bot", result.data.status || "Answered", result.data.matched_faq_id);
         questionInput.value = "";
         charCount.textContent = "0 / 500";
-      } catch (err) {
+      } catch (_) {
         loadingBubble.remove();
         addMessage(
-          "Could not connect to the local n8n server. Make sure n8n is running and the workflow is published.",
+          attemptedTarget === "n8n"
+            ? "Could not connect to the local n8n server. Make sure n8n is running and the workflow is published."
+            : "Could not reach the inquiry server. Please check your connection or API configuration.",
           "msg-error"
         );
       } finally {
-        submitBtn.disabled = false;
-        submitBtn.textContent = "Send Inquiry";
+        setBusy(false);
       }
     });
   </script>
