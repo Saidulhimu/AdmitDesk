@@ -24,8 +24,9 @@ Serverless Backend (api/inquiry.js + lib/inquiry-service.js)  [or n8n workflow.j
 ```text
 AdmitDesk/
 ├── api/
+│   ├── faqs.js                   # GET /api/faqs — verified admissions FAQ catalog
 │   ├── health.js                 # GET /api/health — deployment & provider status check
-│   └── inquiry.js                # POST /api/inquiry — Vercel serverless handler
+│   └── inquiry.js                # POST /api/inquiry — serverless inquiry handler
 ├── data/
 │   └── faq.json                  # 15 structured admissions FAQs (FAQ-01 to FAQ-15)
 ├── lib/
@@ -37,7 +38,8 @@ AdmitDesk/
 │   ├── run-tests.js              # Automated Node.js test suite (node:test)
 │   └── test-cases.md             # 10 manual end-to-end test cases (TC-01 to TC-10)
 ├── web/
-│   └── index.html                # Single-page chat UI with quick chips, mode badge & validation
+│   ├── favicon.svg               # Geometric academic SVG favicon for AdmitDesk
+│   └── index.html                # Academic admissions portal UI & FAQ explorer
 ├── package.json                  # Zero-dependency scripts (dev, start, test)
 ├── server.js                     # Unified HTTP entrypoint (Vercel + local dev server)
 ├── vercel.json                   # Vercel configuration

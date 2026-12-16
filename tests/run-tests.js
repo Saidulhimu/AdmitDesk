@@ -350,11 +350,23 @@ test("API HTTP handlers validate methods, JSON bodies, and health status", async
   assert.equal(getHealthStatus({ GEMINI_API_KEY: "AIza_test" }).mode, "cloud-ai");
 });
 
-test("root server handler serves web UI, API routes, and blocks path traversal", async () => {
+test("root server handler serves web UI, favicon, API routes, and blocks path traversal", async () => {
   const uiRes = createMockRes();
   await rootHandler({ method: "GET", url: "/" }, uiRes);
   assert.equal(uiRes.statusCode, 200);
+  assert.match(String(uiRes.body), /AdmitDesk/);
   assert.match(String(uiRes.body), /Northbridge Prep Center/);
+
+  const favRes = createMockRes();
+  await rootHandler({ method: "GET", url: "/favicon.svg" }, favRes);
+  assert.equal(favRes.statusCode, 200);
+  assert.match(String(favRes.body), /<svg/);
+
+  const faqsRes = createMockRes();
+  await rootHandler({ method: "GET", url: "/api/faqs" }, faqsRes);
+  assert.equal(faqsRes.statusCode, 200);
+  assert.equal(faqsRes.body.ok, true);
+  assert.equal(faqsRes.body.faqs.length, 15);
 
   const healthRes = createMockRes();
   await rootHandler({ method: "GET", url: "/api/health" }, healthRes);
