@@ -1,0 +1,185 @@
+{
+  "name": "AI Student Inquiry Assistant (Demo)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "student-inquiry",
+        "responseMode": "responseNode",
+        "options": { "allowedOrigins": "*" }
+      },
+      "id": "node-webhook-1",
+      "name": "Inquiry Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300],
+      "webhookId": "student-inquiry-webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawBody = $input.first().json.body || $input.first().json || {};\nconst clean = (val) => typeof val === 'string' ? val.replace(/[<>]/g, '').trim() : '';\nconst name = clean(rawBody.name);\nconst contact = clean(rawBody.contact);\nconst question = clean(rawBody.question);\nlet isValid = true;\nlet errorMessage = '';\nif (!name || name.length < 2) { isValid = false; errorMessage = 'Please enter your name (at least 2 characters).'; }\nelse if (name.length > 80) { isValid = false; errorMessage = 'Name is too long (maximum 80 characters).'; }\nelse if (!contact || contact.length < 5) { isValid = false; errorMessage = 'Please provide a valid email or phone number.'; }\nelse if (contact.length > 100) { isValid = false; errorMessage = 'Contact info is too long (maximum 100 characters).'; }\nelse if (!question || question.length < 3) { isValid = false; errorMessage = 'Please type a question before submitting.'; }\nelse if (question.length > 500) { isValid = false; errorMessage = 'Your question is too long (maximum 500 characters).'; }\nreturn [{ json: { isValid, errorMessage, name, contact, question, timestamp: new Date().toISOString() } }];"
+      },
+      "id": "node-validate-2",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "cond-valid",
+              "leftValue": "={{ $json.isValid }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-3",
+      "name": "Is Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: $json.errorMessage }) }}",
+        "options": { "responseCode": 400 }
+      },
+      "id": "node-resp-400",
+      "name": "Respond Validation Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [860, 480]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "data/faq.json"
+      },
+      "id": "node-read-faq-4",
+      "name": "Read FAQ File",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [860, 220],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "id": "node-extract-faq-5",
+      "name": "Extract FAQ JSON",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [1080, 160]
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputData = $('Validate Input').first().json;\nconst rawFaq = $input.first().json;\nconst faqRoot = rawFaq.data ? rawFaq.data : rawFaq;\nconst faqs = Array.isArray(faqRoot.faqs) ? faqRoot.faqs : [];\nconst faqText = faqs.map((item) => `[${item.id}] (${item.category}) Q: ${item.question} | A: ${item.answer}`).join('\\n');\nconst systemPrompt = ['You are the student inquiry assistant for Northbridge Prep Center (a fictional demo coaching center).','Answer the student question using ONLY the FAQ list below.','Do NOT guess, invent, or assume any prices, timings, policies, or details not explicitly written in the FAQ.','If the FAQ does not directly answer the question, set \"found\" to false.','Return ONLY a valid JSON object with exactly these keys:','{\"found\": boolean, \"matched_faq_id\": string or null, \"answer\": string}','Keep answers polite, concise (2-3 sentences), and accurate.'].join(' ');\nconst userPrompt = `FAQ DATA:\\n${faqText}\\n\\nSTUDENT QUESTION:\\n${inputData.question}`;\nreturn [{ json: { requestBody: { model: 'openai/gpt-oss-120b', temperature: 0.1, max_tokens: 1000, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }] } } }];"
+      },
+      "id": "node-prompt-6",
+      "name": "Build Groq Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1300, 160]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "node-groq-7",
+      "name": "Call Groq AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1520, 160],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputData = $('Validate Input').first().json;\nconst aiRaw = $input.first().json;\nconst fallbackReply = 'Thank you for reaching out. I do not have exact information on that in our FAQ, so a staff member from Northbridge Prep Center will follow up with you shortly.';\nlet parsed = { found: false, answer: fallbackReply };\ntry {\n  const content = aiRaw?.choices?.[0]?.message?.content || '';\n  const cleaned = content.replace(/```json|```/g, '').trim();\n  const obj = JSON.parse(cleaned);\n  if (obj && typeof obj.found === 'boolean' && typeof obj.answer === 'string' && obj.answer.trim().length > 0) { parsed = obj; }\n} catch (err) { parsed = { found: false, answer: fallbackReply }; }\nconst finalAnswer = parsed.found ? parsed.answer.trim() : fallbackReply;\nconst status = parsed.found ? 'Answered' : 'Needs follow-up';\nreturn [{ json: { timestamp: inputData.timestamp, name: inputData.name, contact: inputData.contact, question: inputData.question, answer: finalAnswer, status } }];"
+      },
+      "id": "node-parse-8",
+      "name": "Parse AI Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1740, 120]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "REPLACE_WITH_YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Inquiries", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $json.timestamp }}",
+            "Name": "={{ $json.name }}",
+            "Contact": "={{ $json.contact }}",
+            "Question": "={{ $json.question }}",
+            "Answer": "={{ $json.answer }}",
+            "Status": "={{ $json.status }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-sheets-9",
+      "name": "Save to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1960, 120],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, answer: $('Parse AI Response').first().json.answer, status: $('Parse AI Response').first().json.status, timestamp: $('Parse AI Response').first().json.timestamp }) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "node-resp-200",
+      "name": "Respond Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2180, 60]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'Sorry, our inquiry system is temporarily unavailable. Please try again shortly or email admissions@northbridgeprep.example.' }) }}",
+        "options": { "responseCode": 502 }
+      },
+      "id": "node-resp-502",
+      "name": "Respond System Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2180, 300]
+    }
+  ],
+  "connections": {
+    "Inquiry Webhook": { "main": [[{ "node": "Validate Input", "type": "main", "index": 0 }]] },
+    "Validate Input": { "main": [[{ "node": "Is Input Valid?", "type": "main", "index": 0 }]] },
+    "Is Input Valid?": { "main": [[{ "node": "Read FAQ File", "type": "main", "index": 0 }], [{ "node": "Respond Validation Error", "type": "main", "index": 0 }]] },
+    "Read FAQ File": { "main": [[{ "node": "Extract FAQ JSON", "type": "main", "index": 0 }], [{ "node": "Respond System Error", "type": "main", "index": 0 }]] },
+    "Extract FAQ JSON": { "main": [[{ "node": "Build Groq Prompt", "type": "main", "index": 0 }]] },
+    "Build Groq Prompt": { "main": [[{ "node": "Call Groq AI", "type": "main", "index": 0 }]] },
+    "Call Groq AI": { "main": [[{ "node": "Parse AI Response", "type": "main", "index": 0 }], [{ "node": "Respond System Error", "type": "main", "index": 0 }]] },
+    "Parse AI Response": { "main": [[{ "node": "Save to Google Sheets", "type": "main", "index": 0 }]] },
+    "Save to Google Sheets": { "main": [[{ "node": "Respond Success", "type": "main", "index": 0 }], [{ "node": "Respond System Error", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}
