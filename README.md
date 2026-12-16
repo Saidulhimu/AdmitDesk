@@ -1,75 +1,117 @@
-# AI Student Inquiry Assistant (Demo)
+# AdmitDesk — AI Student Inquiry Assistant (Demo)
 
-An AI-powered student & parent inquiry desk for a fictional coaching center (**Northbridge Prep Center**), built with a zero-dependency web UI, a self-hosted **n8n** workflow, **Groq AI**, and **Google Sheets** logging.
+An AI-powered student & parent inquiry desk for a fictional coaching center (**Northbridge Prep Center**), built with a zero-dependency web UI, **Vercel Serverless API** (with automatic fallback/support for self-hosted **n8n**), **Groq / Google Gemini Free AI**, and **Google Sheets** logging.
 
 > **Notice:** Concept project with demo data.
 
 ## Architecture
 
 ```text
-web/index.html (localhost:5500)
-   │  POST http://localhost:5678/webhook/student-inquiry
+web/index.html (Vercel / localhost:5500)
+   │  POST /api/inquiry  (or http://localhost:5678/webhook/student-inquiry with ?backend=n8n)
    ▼
-n8n Workflow (workflow.json)
-   ├─► Validate Input (name, contact, question) ──► 400 Bad Request
-   ├─► Read & Extract data/faq.json (15 FAQ entries)
-   ├─► Build Prompt & Call Groq API (strict FAQ-only JSON response)
-   ├─► Parse AI Response (Answered vs. Needs follow-up fallback)
-   ├─► Append Row to Google Sheets (Inquiries tab)
-   └─► Return 200 OK JSON (or 502 on upstream failure)
+Serverless Backend (api/inquiry.js + lib/inquiry-service.js)  [or n8n workflow.json]
+   ├─► Validate & Sanitize Input (name, contact, question) ──► 400 Bad Request
+   ├─► Load data/faq.json (15 structured FAQ entries)
+   ├─► Call Free AI Provider: Groq (primary) / Gemini (fallback)
+   ├─► Parse & Verify JSON Response (Answered + FAQ ID vs. Needs follow-up fallback)
+   ├─► Optional: Log to Google Sheets (Apps Script Web App / n8n Google Sheets node)
+   └─► Return 200 OK JSON (or 502 / 503 on error)
 ```
 
 ## Project Structure
 
 ```text
-AI-Student-Inquiry-Assistant/
+AdmitDesk/
+├── api/
+│   ├── health.js                 # GET /api/health — deployment & provider status check
+│   └── inquiry.js                # POST /api/inquiry — Vercel serverless handler
 ├── data/
-│   └── faq.json                # 15 structured admissions FAQs (FAQ-01 to FAQ-15)
-├── screenshots/                # Demo screenshots (n8n, web UI, Google Sheets)
+│   └── faq.json                  # 15 structured admissions FAQs (FAQ-01 to FAQ-15)
+├── lib/
+│   └── inquiry-service.js        # Shared validation, prompting, AI fallback & Sheets logic
+├── scripts/
+│   └── google-apps-script.gs     # Optional 2-minute Google Sheets Web App logger
+├── screenshots/                  # Demo screenshots (n8n, web UI, Google Sheets)
 ├── tests/
-│   └── test-cases.md           # 10 manual end-to-end test cases (TC-01 to TC-10)
+│   ├── run-tests.js              # Automated Node.js test suite (node:test)
+│   └── test-cases.md             # 10 manual end-to-end test cases (TC-01 to TC-10)
 ├── web/
-│   └── index.html              # Single-page chat UI with quick chips & validation
-├── workflow.json               # Exported 12-node n8n workflow
-├── .env.example                # Reference environment variables
-└── .gitignore                  # Ignores secrets, .env, .n8n, logs
+│   └── index.html                # Single-page chat UI with quick chips & validation
+├── package.json                  # Zero-dependency scripts (dev, start, test)
+├── server.js                     # Local Node.js dev server (loads .env, serves web + /api)
+├── vercel.json                   # Vercel rewrites & function bundling config
+├── workflow.json                 # Exported 12-node n8n workflow (optional self-hosted mode)
+├── .env.example                  # Reference environment variables
+└── .gitignore                    # Ignores secrets, .env, .vercel, .n8n, logs
 ```
 
 ## Features
 
-- **Strict FAQ-Grounded Answers:** The prompt instructs the LLM to answer *only* from `data/faq.json` and return structured JSON (`found`, `matched_faq_id`, `answer`) without fabricating prices, timings, or policies.
+- **Zero-Dependency Serverless + n8n Support:** Deploys directly to **Vercel** (always-on free tier) via `api/inquiry.js`, while preserving full **n8n** support via `workflow.json` (`?backend=n8n` or static server fallback).
+- **Dual Free AI Provider Resilience:** Supports **Groq Free Tier** (`llama-3.1-8b-instant`) and **Google Gemini Free Tier** (`gemini-2.5-flash`). If both keys are configured and the primary provider fails or hits a rate limit, it automatically falls back to the secondary provider.
+- **Strict FAQ-Grounded Answers:** Instructs the LLM to answer *only* from `data/faq.json` and validates `matched_faq_id` against the actual FAQ dataset without fabricating prices, timings, or policies.
 - **Graceful Follow-up Fallback:** Out-of-scope questions automatically return a polite staff follow-up message and log the status as `Needs follow-up`.
-- **Input Sanitization & Validation:** Both client-side (`web/index.html`) and server-side (`Validate Input` node) enforce length limits (`name`: 2–80, `contact`: 5–100, `question`: 3–500) and strip `<` / `>`.
-- **Inquiry Logging:** Every valid inquiry is appended to Google Sheets (`Timestamp`, `Name`, `Contact`, `Question`, `Answer`, `Status`).
-- **Resilient Error Handling:** Failures in reading the FAQ file, calling Groq, or writing to Google Sheets route to a friendly `502` response without leaking stack traces.
+- **Input Sanitization & Validation:** Client (`web/index.html`) and server (`lib/inquiry-service.js` & `workflow.json`) strip `<` / `>` and enforce length limits (`name`: 2–80, `contact`: 5–100, `question`: 3–500).
+- **Resilient Logging & Error Handling:** Optional Google Sheets logging never blocks the student's answer if unconfigured, and upstream AI outages return a clean `502` without leaking stack traces.
 
-## Setup & Running Locally
+---
 
-### 1. Prerequisites
-- Self-hosted **n8n** (Node.js)
-- A **Groq API key** (`https://api.groq.com/openai/v1/chat/completions`)
-- A **Google Sheet** with an `Inquiries` tab containing headers: `Timestamp`, `Name`, `Contact`, `Question`, `Answer`, `Status`
-- Python 3 (or any static file server) to serve `web/`
+## Deploy Free on Vercel (Recommended — Always-On, No Sleep)
 
-### 2. Configure n8n Workflow
-1. Start n8n from the repository root (so the `Read FAQ File` node resolves `data/faq.json`):
+### 1. Get a Free AI API Key (No Credit Card Required)
+- **Groq (Recommended):** Sign in at [console.groq.com](https://console.groq.com/keys) and create an API key.
+- **Google Gemini (Optional Backup):** Sign in at [aistudio.google.com](https://aistudio.google.com/apikey) and create an API key.
+
+### 2. Deploy to Vercel
+1. Go to [vercel.com](https://vercel.com) and sign in with your GitHub account.
+2. Click **Add New → Project** and import your **`AdmitDesk`** repository.
+3. Keep Framework Preset as **Other** (everything is preconfigured in `vercel.json`).
+4. Under **Environment Variables**, add:
+   - `GROQ_API_KEY` = your Groq key
+   - *(Optional)* `GEMINI_API_KEY` = your Gemini key
+   - *(Optional)* `GOOGLE_APPS_SCRIPT_WEBHOOK_URL` = your Google Apps Script Web App URL (see below)
+5. Click **Deploy**.
+6. Once live, verify `/api/health` in your browser (e.g. `https://your-app.vercel.app/api/health`) — it should show `"aiConfigured": true`.
+
+### 3. Optional: Connect Google Sheets Logging (2 Minutes)
+1. Create a Google Sheet with a tab named `Inquiries` and row 1 headers:
+   `Timestamp` | `Name` | `Contact` | `Question` | `Answer` | `Status` | `MatchedFAQ`
+2. Open **Extensions → Apps Script**, paste the contents of [`scripts/google-apps-script.gs`](scripts/google-apps-script.gs), and save.
+3. Click **Deploy → New deployment → Web app**, set **Execute as: Me** and **Who has access: Anyone**.
+4. Copy the Web App URL into `GOOGLE_APPS_SCRIPT_WEBHOOK_URL` in Vercel **Settings → Environment Variables**, then redeploy.
+
+---
+
+## Running Locally
+
+### Option A: All-in-One Local Node Server (Recommended)
+1. Copy `.env.example` to `.env` and add your `GROQ_API_KEY` (or `GEMINI_API_KEY`):
+   ```bash
+   cp .env.example .env
+   ```
+2. Start the server (Node.js 18+ required, no `npm install` needed):
+   ```bash
+   npm run dev
+   ```
+3. Open `http://localhost:5500` (and check `http://localhost:5500/api/health`).
+
+### Option B: Self-Hosted n8n Mode
+1. Start n8n from the repository root (so `Read FAQ File` resolves `data/faq.json`):
    ```bash
    n8n start
    ```
-2. Open `http://localhost:5678` and import `workflow.json`.
-3. In **Call Groq AI**, configure an **HTTP Header Auth** credential (`Authorization: Bearer <YOUR_GROQ_API_KEY>`).
-4. In **Save to Google Sheets**, connect your Google Sheets OAuth2 credential and replace `REPLACE_WITH_YOUR_GOOGLE_SHEET_ID` with your Sheet ID.
-5. **Publish / Activate** the workflow.
-
-### 3. Serve the Web UI
-```bash
-python -m http.server 5500 --directory web
-```
-Open `http://localhost:5500` in your browser and test using the sample chips or custom questions.
+2. Open `http://localhost:5678`, import `workflow.json`, configure your **HTTP Header Auth** (`Authorization: Bearer <GROQ_API_KEY>`) and **Google Sheets** OAuth2 credentials (`Timestamp`, `Name`, `Contact`, `Question`, `Answer`, `Status` — case-sensitive headers), and **Publish / Activate** the workflow.
+3. Serve `web/` with `python -m http.server 5500 --directory web` (or open `http://localhost:5500/?backend=n8n`).
 
 ## Testing
 
-See [`tests/test-cases.md`](tests/test-cases.md) for 10 manual test scenarios (`TC-01` through `TC-10`) covering FAQ answers, paraphrased queries, out-of-scope follow-ups, validation errors (`400`), and upstream failure handling (`502`).
+Run the automated test suite (uses Node.js built-in `node:test`):
+```bash
+npm test
+```
+
+See [`tests/test-cases.md`](tests/test-cases.md) for the 10 manual end-to-end test scenarios (`TC-01` through `TC-10`).
 
 ## Demo Screenshots
 
