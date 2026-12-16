@@ -256,7 +256,7 @@
 <body>
   <div class="container">
     <div class="notice-bar">
-      <span class="badge-demo">Concept project with demo data</span>
+      <span class="badge-demo" id="modeBadge">Concept project with demo data</span>
       <span>Hours: Sat–Thu, 9:00 AM – 7:30 PM</span>
     </div>
 
@@ -304,7 +304,7 @@
     </main>
 
     <p class="footer-note">
-      Demo contact: admissions@northbridgeprep.example · +1 (555) 014-8290 · Powered by Groq/Gemini AI &amp; n8n
+      Demo contact: admissions@northbridgeprep.example · +1 (555) 014-8290 · Powered by Gemini/OpenRouter/Groq AI &amp; Built-in FAQ Engine
     </p>
   </div>
 
@@ -322,8 +322,27 @@
     const charCount = document.getElementById("charCount");
     const submitBtn = document.getElementById("submitBtn");
     const chatLog = document.getElementById("chatLog");
+    const modeBadge = document.getElementById("modeBadge");
     const chipButtons = Array.from(document.querySelectorAll(".chip"));
     let isSubmitting = false;
+
+    if (forceN8n) {
+      modeBadge.textContent = "Demo · Local n8n Mode";
+    } else {
+      fetch("/api/health")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((info) => {
+          if (!info || !info.ok) return;
+          const labels = {
+            gemini: "Demo · Gemini AI Active",
+            openrouter: "Demo · OpenRouter AI Active",
+            groq: "Demo · Groq AI Active",
+            "local-faq": "Demo · Built-in FAQ Engine"
+          };
+          modeBadge.textContent = labels[info.primaryProvider] || "Concept project with demo data";
+        })
+        .catch(() => {});
+    }
 
     function cleanInput(val) {
       return typeof val === "string" ? val.replace(/[<>]/g, "").trim() : "";
