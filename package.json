@@ -1,0 +1,14 @@
+{
+  "name": "admitdesk",
+  "version": "1.0.0",
+  "description": "AI-powered student & parent inquiry desk with Vercel Serverless, Groq/Gemini free AI, n8n workflow, and Google Sheets logging.",
+  "private": true,
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "test": "node tests/run-tests.js"
+  }
+}
